@@ -8,6 +8,7 @@ import {
   Loader2,
   RefreshCw,
   Server,
+  Upload,
   X,
 } from 'lucide-react';
 import { VOCAB_MAP } from '../data/vocabBank';
@@ -53,7 +54,9 @@ export function CarCastModal({ song, dimLevel, onClose }: Props) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const pollTimerRef = useRef<number | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     try {
@@ -161,6 +164,38 @@ export function CarCastModal({ song, dimLevel, onClose }: Props) {
     }
   }
 
+  async function handleUploadSource(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploading(true);
+    setError(null);
+    try {
+      const isAudio =
+        file.type.startsWith('audio/') || /\.(mp3|m4a|wav|flac|aac|ogg)$/i.test(file.name);
+      const upRes = await fetch(
+        `${cleanBase}/api/render/upload-raw?videoId=${encodeURIComponent(
+          song.videoId
+        )}&kind=${isAudio ? 'audio' : 'video'}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': file.type || 'application/octet-stream' },
+          body: file,
+        }
+      );
+      const upData = (await upRes.json()) as { ok?: boolean; error?: string };
+      if (!upRes.ok || !upData.ok) {
+        throw new Error(upData.error || '上传失败');
+      }
+      setUploading(false);
+      await handleStartRender(true);
+    } catch (err) {
+      setUploading(false);
+      setError(err instanceof Error ? `上传源视频失败：${err.message}` : '上传源视频失败');
+    } finally {
+      e.target.value = '';
+    }
+  }
+
   async function handleCopyUrl() {
     if (!job?.mediaUrl) return;
     try {
@@ -221,7 +256,7 @@ export function CarCastModal({ song, dimLevel, onClose }: Props) {
             <button
               type="button"
               className="primary-btn"
-              disabled={loading}
+              disabled={loading || uploading}
               onClick={() => handleStartRender(false)}
             >
               {loading ? <Loader2 size={18} className="spin" /> : <Film size={18} />}
@@ -234,11 +269,29 @@ export function CarCastModal({ song, dimLevel, onClose }: Props) {
               </span>
             </button>
 
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="video/*,audio/*,.mp4,.mp3,.m4a"
+              style={{ display: 'none' }}
+              onChange={handleUploadSource}
+            />
+            <button
+              type="button"
+              className="ghost-btn"
+              disabled={loading || uploading}
+              onClick={() => fileInputRef.current?.click()}
+              title="如果 YouTube 限制云服务器拉流，可直接传本地 MP4/MP3 烧录 KTV 字幕"
+            >
+              {uploading ? <Loader2 size={16} className="spin" /> : <Upload size={16} />}
+              <span>{uploading ? '上传中...' : '上传本地 MV/MP3 烧录'}</span>
+            </button>
+
             {job?.status === 'ready' && (
               <button
                 type="button"
                 className="ghost-btn"
-                disabled={loading}
+                disabled={loading || uploading}
                 onClick={() => handleStartRender(true)}
                 title="调整过歌词偏移后可强制重新压制"
               >

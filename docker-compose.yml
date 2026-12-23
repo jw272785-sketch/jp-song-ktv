@@ -10,6 +10,7 @@ services:
     environment:
       - PORT=3456
       - DATA_DIR=/data
+      - YTDLP_COOKIES=/data/cookies.txt
       # 绑定自定义域名后改成实际 HTTPS 域名（例如 https://ktv-api.808885.xyz 或 https://ktv.808885.xyz）
       - PUBLIC_BASE_URL=${PUBLIC_BASE_URL:-https://ktv-api.808885.xyz}
     volumes:

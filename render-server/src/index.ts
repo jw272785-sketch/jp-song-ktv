@@ -6,7 +6,9 @@ import {
   ensureDirs,
   getJob,
   getMediaFilePath,
+  getRawVideoPath,
   listRenderedVideos,
+  saveUploadedMediaForVideo,
   startRenderJob,
   type RenderRequestPayload,
 } from './renderManager.js';
@@ -171,6 +173,33 @@ const server = http.createServer(async (req, res) => {
       });
     } catch (err) {
       sendJson(res, 500, { error: err instanceof Error ? err.message : '读取列表失败' });
+    }
+    return;
+  }
+
+  // Upload local MP4/MP3/M4A source media for a song (bypasses datacenter YouTube bot checks cleanly)
+  if (pathname === '/api/render/upload-raw' && req.method === 'POST') {
+    try {
+      const videoId = url.searchParams.get('videoId') || '';
+      const kind = url.searchParams.get('kind') || 'video';
+      const target = getRawVideoPath(videoId);
+      if (!target) {
+        sendJson(res, 400, { error: '无效的 videoId' });
+        return;
+      }
+      await ensureDirs();
+      const tmpPath = `${target}.upload.${Date.now()}`;
+      await new Promise<void>((resolve, reject) => {
+        const ws = fs.createWriteStream(tmpPath);
+        req.pipe(ws);
+        ws.on('finish', () => resolve());
+        ws.on('error', reject);
+        req.on('error', reject);
+      });
+      await saveUploadedMediaForVideo(videoId, tmpPath, kind === 'audio');
+      sendJson(res, 200, { ok: true, videoId });
+    } catch (err) {
+      sendJson(res, 500, { error: err instanceof Error ? err.message : '上传源媒体失败' });
     }
     return;
   }

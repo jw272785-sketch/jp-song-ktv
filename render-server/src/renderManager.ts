@@ -43,6 +43,56 @@ export async function ensureDirs(): Promise<void> {
   await fs.mkdir(SUB_DIR, { recursive: true });
 }
 
+export function getRawVideoPath(videoId: string): string | null {
+  if (!/^[A-Za-z0-9_-]{11}$/.test(videoId)) return null;
+  return path.join(RAW_DIR, `${videoId}.mp4`);
+}
+
+export async function saveUploadedMediaForVideo(
+  videoId: string,
+  tempFilePath: string,
+  isAudioOnly: boolean
+): Promise<string> {
+  await ensureDirs();
+  const targetPath = getRawVideoPath(videoId);
+  if (!targetPath) throw new Error('无效的 videoId');
+
+  if (isAudioOnly) {
+    // Turn audio-only upload (MP3/M4A/WAV/FLAC) into a clean Midnight Neon 1280x720 MP4
+    const tmpMp4 = `${targetPath}.conv.mp4`;
+    await runProcess('ffmpeg', [
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      'color=c=0x0d0a18:s=1280x720:r=24',
+      '-i',
+      tempFilePath,
+      '-shortest',
+      '-c:v',
+      'libx264',
+      '-pix_fmt',
+      'yuv420p',
+      '-preset',
+      'ultrafast',
+      '-crf',
+      '26',
+      '-c:a',
+      'aac',
+      '-b:a',
+      '192k',
+      '-movflags',
+      '+faststart',
+      tmpMp4,
+    ]);
+    await fs.unlink(tempFilePath).catch(() => {});
+    await fs.rename(tmpMp4, targetPath);
+  } else {
+    await fs.rename(tempFilePath, targetPath);
+  }
+  return targetPath;
+}
+
 export function getMediaFilePath(filename: string): string | null {
   const safe = path.basename(filename);
   if (!/^[A-Za-z0-9._-]+\.mp4$/.test(safe)) return null;
