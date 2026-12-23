@@ -228,6 +228,96 @@ button {
   flex-wrap: wrap;
 }
 
+.cast-source-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cast-source-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.84rem;
+  color: var(--cyan);
+  font-weight: 600;
+}
+
+.cookies-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.cookies-info {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  flex: 1;
+  min-width: 220px;
+}
+
+.cookies-info svg {
+  color: var(--amber);
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+
+.cookies-title {
+  font-size: 0.86rem;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cookies-hint {
+  margin-top: 3px;
+  font-size: 0.76rem;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+.cookies-hint code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--amber);
+}
+
+.cookies-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.cookies-badge.ok {
+  background: rgba(78, 230, 163, 0.2);
+  color: var(--green);
+}
+
+.cookies-badge.warn {
+  background: rgba(255, 190, 85, 0.2);
+  color: var(--amber);
+}
+
+.success-banner {
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: rgba(78, 230, 163, 0.16);
+  border: 1px solid rgba(78, 230, 163, 0.45);
+  color: #b8f7db;
+  font-size: 0.86rem;
+}
+
 .cast-ready-box {
   display: flex;
   flex-direction: column;

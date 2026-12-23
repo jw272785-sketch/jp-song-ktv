@@ -22,6 +22,7 @@ export interface RenderJob {
 
 export interface RenderRequestPayload {
   videoId: string;
+  sourceUrl?: string;
   title: string;
   artist: string;
   offsetSec?: number;
@@ -34,6 +35,7 @@ const DATA_DIR = process.env.DATA_DIR || path.resolve(process.cwd(), 'data');
 const RAW_DIR = path.join(DATA_DIR, 'raw');
 const MEDIA_DIR = path.join(DATA_DIR, 'media');
 const SUB_DIR = path.join(DATA_DIR, 'subs');
+const COOKIES_PATH = process.env.YTDLP_COOKIES || path.join(DATA_DIR, 'cookies.txt');
 
 const jobs = new Map<string, RenderJob>();
 
@@ -41,6 +43,37 @@ export async function ensureDirs(): Promise<void> {
   await fs.mkdir(RAW_DIR, { recursive: true });
   await fs.mkdir(MEDIA_DIR, { recursive: true });
   await fs.mkdir(SUB_DIR, { recursive: true });
+}
+
+export async function getCookiesStatus(): Promise<{
+  configured: boolean;
+  sizeBytes?: number;
+  updatedAt?: number;
+}> {
+  try {
+    const st = await fs.stat(COOKIES_PATH);
+    if (st.size > 20) {
+      return { configured: true, sizeBytes: st.size, updatedAt: st.mtimeMs };
+    }
+  } catch {
+    // not present
+  }
+  return { configured: false };
+}
+
+export async function saveCookiesText(content: string): Promise<{ sizeBytes: number }> {
+  await ensureDirs();
+  const trimmed = content.trim();
+  if (trimmed.length < 30 || (!trimmed.includes('\t') && !trimmed.includes('youtube.com'))) {
+    throw new Error('文件格式看起来不像有效的 Netscape cookies.txt，请用 Get cookies.txt LOCALLY 导出后上传');
+  }
+  await fs.writeFile(COOKIES_PATH, content, 'utf8');
+  const st = await fs.stat(COOKIES_PATH);
+  return { sizeBytes: st.size };
+}
+
+export async function deleteCookiesFile(): Promise<void> {
+  await fs.unlink(COOKIES_PATH).catch(() => {});
 }
 
 export function getRawVideoPath(videoId: string): string | null {
@@ -58,7 +91,6 @@ export async function saveUploadedMediaForVideo(
   if (!targetPath) throw new Error('无效的 videoId');
 
   if (isAudioOnly) {
-    // Turn audio-only upload (MP3/M4A/WAV/FLAC) into a clean Midnight Neon 1280x720 MP4
     const tmpMp4 = `${targetPath}.conv.mp4`;
     await runProcess('ffmpeg', [
       '-y',
@@ -141,6 +173,38 @@ async function fileExists(p: string): Promise<boolean> {
   }
 }
 
+function normalizeSourceUrl(sourceUrl?: string): string | undefined {
+  const trimmed = sourceUrl?.trim();
+  if (!trimmed) return undefined;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      throw new Error('仅支持 http/https 视频链接');
+    }
+    return parsed.toString();
+  } catch {
+    throw new Error('视频源链接格式不正确，请输入完整的 B 站或 YouTube 链接');
+  }
+}
+
+function isYoutubeUrl(urlStr: string): boolean {
+  try {
+    const host = new URL(urlStr).hostname.toLowerCase();
+    return host.includes('youtube.com') || host === 'youtu.be';
+  } catch {
+    return false;
+  }
+}
+
+function isBilibiliUrl(urlStr: string): boolean {
+  try {
+    const host = new URL(urlStr).hostname.toLowerCase();
+    return host.includes('bilibili.com') || host === 'b23.tv';
+  } catch {
+    return false;
+  }
+}
+
 export function computeOutputFilename(payload: RenderRequestPayload): string {
   const hash = crypto
     .createHash('sha1')
@@ -148,6 +212,7 @@ export function computeOutputFilename(payload: RenderRequestPayload): string {
       JSON.stringify({
         v: 1,
         videoId: payload.videoId,
+        sourceUrl: payload.sourceUrl?.trim() || '',
         offsetSec: payload.offsetSec ?? 0,
         dimLevel: payload.dimLevel ?? 0.65,
         linesCount: payload.lines.length,
@@ -169,19 +234,24 @@ export async function startRenderJob(
     throw new Error('无效的 YouTube 视频 ID');
   }
 
-  const outFilename = computeOutputFilename(payload);
+  const normalizedSourceUrl = normalizeSourceUrl(payload.sourceUrl);
+  const normalizedPayload: RenderRequestPayload = {
+    ...payload,
+    sourceUrl: normalizedSourceUrl,
+  };
+
+  const outFilename = computeOutputFilename(normalizedPayload);
   const outPath = path.join(MEDIA_DIR, outFilename);
   const mediaUrl = `${publicBaseUrl.replace(/\/$/, '')}/media/${outFilename}`;
   const jobId = outFilename.replace(/\.mp4$/, '');
 
-  // Return cached render instantly if already ready
-  if (!payload.force && (await fileExists(outPath))) {
+  if (!normalizedPayload.force && (await fileExists(outPath))) {
     const st = await fs.stat(outPath);
     const cached: RenderJob = {
       jobId,
-      videoId: payload.videoId,
-      title: payload.title,
-      artist: payload.artist,
+      videoId: normalizedPayload.videoId,
+      title: normalizedPayload.title,
+      artist: normalizedPayload.artist,
       status: 'ready',
       progressText: '命中已合成缓存，可直接投屏！',
       mediaUrl,
@@ -200,9 +270,9 @@ export async function startRenderJob(
 
   const job: RenderJob = {
     jobId,
-    videoId: payload.videoId,
-    title: payload.title,
-    artist: payload.artist,
+    videoId: normalizedPayload.videoId,
+    title: normalizedPayload.title,
+    artist: normalizedPayload.artist,
     status: 'queued',
     progressText: '任务已创建，准备拉取 MV...',
     createdAt: Date.now(),
@@ -210,8 +280,7 @@ export async function startRenderJob(
   };
   jobs.set(jobId, job);
 
-  // Run pipeline asynchronously
-  void executeRenderPipeline(job, payload, outPath, mediaUrl);
+  void executeRenderPipeline(job, normalizedPayload, outPath, mediaUrl);
   return job;
 }
 
@@ -226,29 +295,45 @@ async function executeRenderPipeline(
   };
 
   try {
-    const rawVideoPath = path.join(RAW_DIR, `${payload.videoId}.mp4`);
+    const targetUrl = payload.sourceUrl || `https://www.youtube.com/watch?v=${payload.videoId}`;
+    const rawCacheKey = payload.sourceUrl
+      ? `src_${crypto.createHash('sha1').update(payload.sourceUrl).digest('hex').slice(0, 12)}`
+      : payload.videoId;
+    const rawVideoPath = path.join(RAW_DIR, `${rawCacheKey}.mp4`);
 
-    // Step 1: Download YouTube MV (cached per videoId so re-rendering offset is super fast)
     if (!(await fileExists(rawVideoPath))) {
-      update({ status: 'downloading', progressText: '正在从 YouTube 拉取 720p MV 源视频...' });
-      const ytUrl = `https://www.youtube.com/watch?v=${payload.videoId}`;
+      const isBili = isBilibiliUrl(targetUrl);
+      const isYt = isYoutubeUrl(targetUrl);
+      update({
+        status: 'downloading',
+        progressText: isBili
+          ? '正在从 B 站拉取 720p MV 源视频...'
+          : '正在从 YouTube 拉取 720p MV 源视频...',
+      });
+
+      const formatSelector = isBili
+        ? 'bestvideo[height<=720][vcodec^=avc]+bestaudio/bestvideo[height<=720]+bestaudio/best[height<=720]/best'
+        : 'bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/best[height<=720][ext=mp4]/best[height<=720]/best';
+
       const ytdlpArgs = [
         '--no-playlist',
         '-f',
-        'bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/best[height<=720][ext=mp4]/best[height<=720]',
+        formatSelector,
         '--merge-output-format',
         'mp4',
         '-o',
         rawVideoPath,
-        ytUrl,
+        targetUrl,
       ];
-      if (process.env.YTDLP_COOKIES && (await fileExists(process.env.YTDLP_COOKIES))) {
-        ytdlpArgs.unshift('--cookies', process.env.YTDLP_COOKIES);
+
+      // Only send YouTube cookies to YouTube domains
+      if (isYt && (await fileExists(COOKIES_PATH))) {
+        ytdlpArgs.unshift('--cookies', COOKIES_PATH);
       }
+
       await runProcess('yt-dlp', ytdlpArgs);
     }
 
-    // Step 2: Generate ASS Car-KTV subtitle file
     update({ status: 'rendering', progressText: '正在生成拆拍罗马音卡拉OK字幕并压制车载 MP4...' });
     const assContent = buildCarKtvAss({
       title: payload.title,
@@ -259,7 +344,6 @@ async function executeRenderPipeline(
     const assPath = path.join(SUB_DIR, `${job.jobId}.ass`);
     await fs.writeFile(assPath, assContent, 'utf8');
 
-    // Step 3: FFmpeg burn-in (1280x720 H.264 + AAC + faststart for universal car DLNA playback)
     const tmpOutPath = `${outPath}.tmp.mp4`;
     const dimAlpha = Math.max(0.35, Math.min(0.85, (payload.dimLevel ?? 0.68) * 0.85));
     const escapedAssPath = assPath.replace(/\\/g, '/').replace(/:/g, '\\:').replace(/'/g, "\\'");

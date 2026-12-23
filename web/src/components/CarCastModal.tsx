@@ -5,6 +5,8 @@ import {
   Copy,
   ExternalLink,
   Film,
+  KeyRound,
+  Link2,
   Loader2,
   RefreshCw,
   Server,
@@ -26,6 +28,12 @@ interface RenderJobResponse {
   error?: string;
 }
 
+interface CookiesStatus {
+  configured: boolean;
+  sizeBytes?: number;
+  updatedAt?: number;
+}
+
 interface Props {
   song: Song;
   dimLevel: number;
@@ -35,7 +43,6 @@ interface Props {
 function getInitialApiBase(): string {
   const saved = localStorage.getItem(RENDER_API_KEY);
   if (saved) return saved;
-  // If hosted directly on the Oracle ARM server (same origin), use empty prefix
   if (
     window.location.hostname !== 'localhost' &&
     window.location.hostname !== '127.0.0.1' &&
@@ -50,13 +57,22 @@ function getInitialApiBase(): string {
 export function CarCastModal({ song, dimLevel, onClose }: Props) {
   const [apiBase, setApiBase] = useState<string>(getInitialApiBase);
   const [showServerConfig, setShowServerConfig] = useState(false);
+  const [sourceUrl, setSourceUrl] = useState('');
+  const [cookiesStatus, setCookiesStatus] = useState<CookiesStatus | null>(null);
+  const [uploadingCookies, setUploadingCookies] = useState(false);
+  const [cookiesMsg, setCookiesMsg] = useState<string | null>(null);
+
   const [job, setJob] = useState<RenderJobResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [uploading, setUploading] = useState(false);
+
   const pollTimerRef = useRef<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const cookiesInputRef = useRef<HTMLInputElement | null>(null);
+
+  const cleanBase = apiBase.trim().replace(/\/$/, '');
 
   useEffect(() => {
     try {
@@ -67,12 +83,26 @@ export function CarCastModal({ song, dimLevel, onClose }: Props) {
   }, [apiBase]);
 
   useEffect(() => {
+    if (!cleanBase) return;
+    let cancelled = false;
+    fetch(`${cleanBase}/api/cookies/status`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!cancelled && data && typeof data.configured === 'boolean') {
+          setCookiesStatus(data as CookiesStatus);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [cleanBase]);
+
+  useEffect(() => {
     return () => {
       if (pollTimerRef.current !== null) window.clearTimeout(pollTimerRef.current);
     };
   }, []);
-
-  const cleanBase = apiBase.trim().replace(/\/$/, '');
 
   async function pollStatus(jobId: string) {
     try {
@@ -113,6 +143,7 @@ export function CarCastModal({ song, dimLevel, onClose }: Props) {
     try {
       const payload = {
         videoId: song.videoId,
+        sourceUrl: sourceUrl.trim() || undefined,
         title: song.title,
         artist: song.artist,
         offsetSec: song.offsetSec,
@@ -158,9 +189,40 @@ export function CarCastModal({ song, dimLevel, onClose }: Props) {
       setLoading(false);
       setError(
         err instanceof Error
-          ? `连接合成服务失败：${err.message}（确认 Oracle 服务器已启动且域名已绑定）`
+          ? `连接合成服务失败：${err.message}`
           : '连接合成服务失败'
       );
+    }
+  }
+
+  async function handleUploadCookies(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingCookies(true);
+    setCookiesMsg(null);
+    setError(null);
+    try {
+      const text = await file.text();
+      const res = await fetch(`${cleanBase}/api/cookies`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+        body: text,
+      });
+      const data = (await res.json()) as { ok?: boolean; sizeBytes?: number; error?: string };
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || '上传 cookies.txt 失败');
+      }
+      setCookiesStatus({
+        configured: true,
+        sizeBytes: data.sizeBytes,
+        updatedAt: Date.now(),
+      });
+      setCookiesMsg('YouTube cookies.txt 上传成功！现在可直接点「一键合成」拉取 YouTube 视频');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '上传 cookies.txt 失败');
+    } finally {
+      setUploadingCookies(false);
+      e.target.value = '';
     }
   }
 
@@ -186,6 +248,7 @@ export function CarCastModal({ song, dimLevel, onClose }: Props) {
       if (!upRes.ok || !upData.ok) {
         throw new Error(upData.error || '上传失败');
       }
+      setSourceUrl('');
       setUploading(false);
       await handleStartRender(true);
     } catch (err) {
@@ -203,7 +266,7 @@ export function CarCastModal({ song, dimLevel, onClose }: Props) {
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2000);
     } catch {
-      // Fallback
+      // ignore
     }
   }
 
@@ -225,10 +288,10 @@ export function CarCastModal({ song, dimLevel, onClose }: Props) {
         <div className="modal-body">
           <div className="cast-intro">
             <p>
-              因为车机 DLNA（B站式投屏）只认标准视频流、不认网页字幕，这里可以把
-              <strong>《{song.title}》</strong> 的 MV + 拆拍罗马音 + 高亮词 + 中文译文
-              <strong>直接合成 720p H.264 车载 MP4</strong>（当前歌词偏移：
-              <code>{song.offsetSec >= 0 ? `+${song.offsetSec}` : song.offsetSec}s</code>）。
+              把 <strong>《{song.title}》</strong> 的 MV + 拆拍罗马音 + 高亮词 + 中文译文
+              <strong>合成为 720p H.264 车载 MP4</strong>（当前歌词偏移：
+              <code>{song.offsetSec >= 0 ? `+${song.offsetSec}` : song.offsetSec}s</code>），
+              合成后可直接像 B 站一样通过 DLNA 投屏到车机，上车不用开梯子。
             </p>
             <button
               type="button"
@@ -252,6 +315,58 @@ export function CarCastModal({ song, dimLevel, onClose }: Props) {
             </div>
           )}
 
+          {/* Optional Bilibili Video Source Input */}
+          <div className="cast-source-box">
+            <label className="cast-source-label">
+              <Link2 size={15} />
+              <span>视频源（可选：贴 B 站链接免 YouTube 限制；留空默认拉当前 YouTube MV）</span>
+            </label>
+            <input
+              type="url"
+              value={sourceUrl}
+              onChange={(e) => setSourceUrl(e.target.value)}
+              placeholder="例如 https://www.bilibili.com/video/BV...（留空则拉当前 YouTube）"
+            />
+          </div>
+
+          {/* YouTube Cookies Status & 1-Click Upload */}
+          <div className="cookies-bar">
+            <div className="cookies-info">
+              <KeyRound size={16} />
+              <div>
+                <div className="cookies-title">
+                  YouTube 登录凭证（cookies.txt）：
+                  {cookiesStatus?.configured ? (
+                    <span className="cookies-badge ok">已就绪</span>
+                  ) : (
+                    <span className="cookies-badge warn">未配置</span>
+                  )}
+                </div>
+                <div className="cookies-hint">
+                  Chrome 装 <code>Get cookies.txt LOCALLY</code> 插件，在 youtube.com 导出一次上传，之后所有 YouTube 视频全自动拉取
+                </div>
+              </div>
+            </div>
+            <input
+              ref={cookiesInputRef}
+              type="file"
+              accept=".txt,text/plain"
+              style={{ display: 'none' }}
+              onChange={handleUploadCookies}
+            />
+            <button
+              type="button"
+              className="ghost-btn"
+              disabled={uploadingCookies}
+              onClick={() => cookiesInputRef.current?.click()}
+            >
+              {uploadingCookies ? <Loader2 size={15} className="spin" /> : <Upload size={15} />}
+              <span>{cookiesStatus?.configured ? '更新 cookies.txt' : '上传 cookies.txt'}</span>
+            </button>
+          </div>
+
+          {cookiesMsg && <div className="success-banner">{cookiesMsg}</div>}
+
           <div className="cast-action-row">
             <button
               type="button"
@@ -263,6 +378,8 @@ export function CarCastModal({ song, dimLevel, onClose }: Props) {
               <span>
                 {loading
                   ? job?.progressText || '正在云端合成车载 KTV 视频...'
+                  : sourceUrl.trim()
+                  ? '从该链接一键合成车载 MP4'
                   : job?.status === 'ready'
                   ? '检查 / 读取车载 MP4'
                   : '一键合成车载 KTV 视频 (MP4)'}
@@ -281,7 +398,7 @@ export function CarCastModal({ song, dimLevel, onClose }: Props) {
               className="ghost-btn"
               disabled={loading || uploading}
               onClick={() => fileInputRef.current?.click()}
-              title="如果 YouTube 限制云服务器拉流，可直接传本地 MP4/MP3 烧录 KTV 字幕"
+              title="直接上传本地 MP4/MP3 烧录拆拍罗马音"
             >
               {uploading ? <Loader2 size={16} className="spin" /> : <Upload size={16} />}
               <span>{uploading ? '上传中...' : '上传本地 MV/MP3 烧录'}</span>
@@ -344,7 +461,7 @@ export function CarCastModal({ song, dimLevel, onClose }: Props) {
                 <strong>连车机 Wi-Fi</strong>：iPhone 连上车机热点（或车机连 iPhone 热点，保持同局域网）。
               </li>
               <li>
-                <strong>打开投屏神器</strong>：在 App Store 下免费工具 <strong>Web Video Caster</strong>（专门把网页视频按 DLNA 推给电视/车机），在它内置浏览器打开 <code>ktv.808885.xyz</code> 点进本页，或直接把上面复制的 MP4 直链贴进去。
+                <strong>打开投屏神器</strong>：在 App Store 下免费工具 <strong>Web Video Caster</strong>，在内置浏览器打开 <code>ktv.808885.xyz</code> 点进本页，或把上面复制的 MP4 直链贴进去。
               </li>
               <li>
                 <strong>点右上角 TV 图标选车机</strong>：和 B 站投屏完全一样，车机硬件直接播这条烧好拆拍罗马音的 KTV 视频，而且<strong>上车不用开梯子</strong>！

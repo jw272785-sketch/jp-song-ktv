@@ -3,11 +3,14 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import {
+  deleteCookiesFile,
   ensureDirs,
+  getCookiesStatus,
   getJob,
   getMediaFilePath,
   getRawVideoPath,
   listRenderedVideos,
+  saveCookiesText,
   saveUploadedMediaForVideo,
   startRenderJob,
   type RenderRequestPayload,
@@ -29,7 +32,7 @@ const MIME_TYPES: Record<string, string> = {
 
 function setCors(res: ServerResponse): void {
   res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS, HEAD');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS, HEAD');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Range');
   res.setHeader('Access-Control-Expose-Headers', 'Content-Length, Content-Range, Accept-Ranges');
 }
@@ -157,6 +160,34 @@ const server = http.createServer(async (req, res) => {
   // Health check
   if (pathname === '/api/health' && req.method === 'GET') {
     sendJson(res, 200, { ok: true, service: 'jp-song-ktv-render-server' });
+    return;
+  }
+
+  // YouTube cookies.txt status & upload
+  if (pathname === '/api/cookies/status' && req.method === 'GET') {
+    const status = await getCookiesStatus();
+    sendJson(res, 200, status);
+    return;
+  }
+
+  if (pathname === '/api/cookies' && req.method === 'POST') {
+    try {
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) {
+        chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk);
+      }
+      const text = Buffer.concat(chunks).toString('utf8');
+      const info = await saveCookiesText(text);
+      sendJson(res, 200, { ok: true, ...info });
+    } catch (err) {
+      sendJson(res, 400, { error: err instanceof Error ? err.message : '保存 cookies.txt 失败' });
+    }
+    return;
+  }
+
+  if (pathname === '/api/cookies' && req.method === 'DELETE') {
+    await deleteCookiesFile();
+    sendJson(res, 200, { ok: true });
     return;
   }
 
