@@ -1,5 +1,7 @@
 node_modules/
 dist/
+ktv-data/
+render-server/data/
 .vercel/
 .env
 .env.*

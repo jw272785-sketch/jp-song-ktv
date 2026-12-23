@@ -189,6 +189,107 @@ button {
   color: #dff9ff;
 }
 
+.hud-chip.cast-chip {
+  background: rgba(90, 226, 255, 0.16);
+  border-color: rgba(90, 226, 255, 0.45);
+  color: #ccf6ff;
+}
+
+/* ===== Car DLNA Cast Modal ===== */
+.cast-intro {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 0.88rem;
+  color: var(--muted);
+  line-height: 1.55;
+}
+
+.cast-intro p {
+  margin: 0;
+}
+
+.cast-intro strong {
+  color: var(--text);
+}
+
+.cast-intro code,
+.cast-guide code {
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--amber);
+}
+
+.cast-action-row,
+.cast-share-row {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.cast-ready-box {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(78, 230, 163, 0.35);
+}
+
+.cast-ready-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.84rem;
+  color: var(--muted);
+}
+
+.cast-badge-ok {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(78, 230, 163, 0.18);
+  color: var(--green);
+  font-weight: 700;
+  font-size: 0.76rem;
+}
+
+.cast-video-player {
+  width: 100%;
+  border-radius: 12px;
+  background: #000;
+  max-height: 360px;
+}
+
+.cast-guide {
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: rgba(90, 226, 255, 0.06);
+  border: 1px solid rgba(90, 226, 255, 0.22);
+}
+
+.cast-guide h3 {
+  margin: 0 0 8px;
+  font-size: 0.92rem;
+  color: var(--cyan);
+}
+
+.cast-guide ol {
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.84rem;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.cast-guide strong {
+  color: var(--text);
+}
+
 .floating-error {
   position: relative;
   z-index: 25;

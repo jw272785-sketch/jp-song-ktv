@@ -1,0 +1,305 @@
+import { useEffect, useRef, useState } from 'react';
+import {
+  Cast,
+  Check,
+  Copy,
+  ExternalLink,
+  Film,
+  Loader2,
+  RefreshCw,
+  Server,
+  X,
+} from 'lucide-react';
+import { VOCAB_MAP } from '../data/vocabBank';
+import type { Song } from '../types';
+
+const RENDER_API_KEY = 'jpktv_render_api_base_v1';
+const DEFAULT_RENDER_API = 'https://ktv-api.808885.xyz';
+
+interface RenderJobResponse {
+  jobId: string;
+  status: 'queued' | 'downloading' | 'rendering' | 'ready' | 'error';
+  progressText: string;
+  mediaUrl?: string;
+  fileSizeBytes?: number;
+  error?: string;
+}
+
+interface Props {
+  song: Song;
+  dimLevel: number;
+  onClose: () => void;
+}
+
+function getInitialApiBase(): string {
+  const saved = localStorage.getItem(RENDER_API_KEY);
+  if (saved) return saved;
+  // If hosted directly on the Oracle ARM server (same origin), use empty prefix
+  if (
+    window.location.hostname !== 'localhost' &&
+    window.location.hostname !== '127.0.0.1' &&
+    !window.location.hostname.endsWith('github.io') &&
+    window.location.hostname !== 'ktv.808885.xyz'
+  ) {
+    return window.location.origin;
+  }
+  return DEFAULT_RENDER_API;
+}
+
+export function CarCastModal({ song, dimLevel, onClose }: Props) {
+  const [apiBase, setApiBase] = useState<string>(getInitialApiBase);
+  const [showServerConfig, setShowServerConfig] = useState(false);
+  const [job, setJob] = useState<RenderJobResponse | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const pollTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(RENDER_API_KEY, apiBase);
+    } catch {
+      // ignore
+    }
+  }, [apiBase]);
+
+  useEffect(() => {
+    return () => {
+      if (pollTimerRef.current !== null) window.clearTimeout(pollTimerRef.current);
+    };
+  }, []);
+
+  const cleanBase = apiBase.trim().replace(/\/$/, '');
+
+  async function pollStatus(jobId: string) {
+    try {
+      const res = await fetch(`${cleanBase}/api/render/status/${encodeURIComponent(jobId)}`);
+      const data = (await res.json()) as RenderJobResponse;
+      setJob(data);
+      if (data.status === 'ready' || data.status === 'error') {
+        setLoading(false);
+        if (data.status === 'error') {
+          setError(data.error || '合成失败');
+        }
+        return;
+      }
+      pollTimerRef.current = window.setTimeout(() => {
+        void pollStatus(jobId);
+      }, 2500);
+    } catch {
+      setLoading(false);
+      setError('轮询合成进度时连接中断，请检查合成服务器是否在线');
+    }
+  }
+
+  async function handleStartRender(force = false) {
+    if (!cleanBase) {
+      setError('请先填写你的合成服务器地址（如 https://ktv-api.808885.xyz）');
+      setShowServerConfig(true);
+      return;
+    }
+    if (song.lines.length === 0) {
+      setError('这首歌还没有歌词，无法烧录字幕');
+      return;
+    }
+
+    if (pollTimerRef.current !== null) window.clearTimeout(pollTimerRef.current);
+    setLoading(true);
+    setError(null);
+
+    try {
+      const payload = {
+        videoId: song.videoId,
+        title: song.title,
+        artist: song.artist,
+        offsetSec: song.offsetSec,
+        dimLevel,
+        force,
+        lines: song.lines.map((l) => ({
+          time: l.time,
+          jp: l.jp,
+          romaji: l.romaji,
+          zh: l.zh,
+          highlightTerms: l.wordIds
+            .flatMap((id) => {
+              const w = VOCAB_MAP[id];
+              return w ? [w.jp, ...(w.aliases ?? [])] : [];
+            })
+            .filter(Boolean),
+        })),
+      };
+
+      const res = await fetch(`${cleanBase}/api/render`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+
+      const data = (await res.json()) as RenderJobResponse & { error?: string };
+      if (!res.ok) {
+        throw new Error(data.error || `服务器返回 ${res.status}`);
+      }
+
+      setJob(data);
+      if (data.status === 'ready') {
+        setLoading(false);
+      } else if (data.status === 'error') {
+        setLoading(false);
+        setError(data.error || '合成失败');
+      } else {
+        pollTimerRef.current = window.setTimeout(() => {
+          void pollStatus(data.jobId);
+        }, 2000);
+      }
+    } catch (err) {
+      setLoading(false);
+      setError(
+        err instanceof Error
+          ? `连接合成服务失败：${err.message}（确认 Oracle 服务器已启动且域名已绑定）`
+          : '连接合成服务失败'
+      );
+    }
+  }
+
+  async function handleCopyUrl() {
+    if (!job?.mediaUrl) return;
+    try {
+      await navigator.clipboard.writeText(job.mediaUrl);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Fallback
+    }
+  }
+
+  const sizeMb = job?.fileSizeBytes ? (job.fileSizeBytes / 1024 / 1024).toFixed(1) : null;
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal-sheet wide" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-header">
+          <div className="modal-title-group">
+            <Cast size={20} />
+            <h2>车载 DLNA 投屏视频（真 KTV MP4）</h2>
+          </div>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="关闭">
+            <X size={20} />
+          </button>
+        </div>
+
+        <div className="modal-body">
+          <div className="cast-intro">
+            <p>
+              因为车机 DLNA（B站式投屏）只认标准视频流、不认网页字幕，这里可以把
+              <strong>《{song.title}》</strong> 的 MV + 拆拍罗马音 + 高亮词 + 中文译文
+              <strong>直接合成 720p H.264 车载 MP4</strong>（当前歌词偏移：
+              <code>{song.offsetSec >= 0 ? `+${song.offsetSec}` : song.offsetSec}s</code>）。
+            </p>
+            <button
+              type="button"
+              className="text-link-btn"
+              onClick={() => setShowServerConfig((v) => !v)}
+            >
+              <Server size={14} style={{ verticalAlign: '-2px', marginRight: 4 }} />
+              {showServerConfig ? '隐藏服务器地址设置' : `合成服务器：${cleanBase}`}
+            </button>
+          </div>
+
+          {showServerConfig && (
+            <div className="field-group">
+              <label>Oracle ARM 合成服务器地址（例如 https://ktv-api.808885.xyz）</label>
+              <input
+                type="url"
+                value={apiBase}
+                onChange={(e) => setApiBase(e.target.value)}
+                placeholder="https://ktv-api.808885.xyz"
+              />
+            </div>
+          )}
+
+          <div className="cast-action-row">
+            <button
+              type="button"
+              className="primary-btn"
+              disabled={loading}
+              onClick={() => handleStartRender(false)}
+            >
+              {loading ? <Loader2 size={18} className="spin" /> : <Film size={18} />}
+              <span>
+                {loading
+                  ? job?.progressText || '正在云端合成车载 KTV 视频...'
+                  : job?.status === 'ready'
+                  ? '检查 / 读取车载 MP4'
+                  : '一键合成车载 KTV 视频 (MP4)'}
+              </span>
+            </button>
+
+            {job?.status === 'ready' && (
+              <button
+                type="button"
+                className="ghost-btn"
+                disabled={loading}
+                onClick={() => handleStartRender(true)}
+                title="调整过歌词偏移后可强制重新压制"
+              >
+                <RefreshCw size={16} />
+                <span>重新合成</span>
+              </button>
+            )}
+          </div>
+
+          {error && <div className="error-banner">{error}</div>}
+
+          {job?.status === 'ready' && job.mediaUrl && (
+            <div className="cast-ready-box">
+              <div className="cast-ready-meta">
+                <span>已生成车载兼容 H.264 MP4{sizeMb ? ` · ${sizeMb} MB` : ''}</span>
+                <span className="cast-badge-ok">DLNA / AirPlay 就绪</span>
+              </div>
+
+              <video
+                className="cast-video-player"
+                src={job.mediaUrl}
+                controls
+                playsInline
+                preload="metadata"
+              />
+
+              <div className="cast-share-row">
+                <button type="button" className="primary-btn" onClick={handleCopyUrl}>
+                  {copied ? <Check size={16} /> : <Copy size={16} />}
+                  <span>{copied ? '已复制 MP4 直链' : '复制视频直链（给 DLNA 投屏用）'}</span>
+                </button>
+                <a
+                  className="ghost-btn"
+                  href={job.mediaUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  style={{ textDecoration: 'none' }}
+                >
+                  <ExternalLink size={16} />
+                  <span>打开 / 保存视频</span>
+                </a>
+              </div>
+            </div>
+          )}
+
+          <div className="cast-guide">
+            <h3>上车像 B 站一样 DLNA 投屏 3 步法</h3>
+            <ol>
+              <li>
+                <strong>连车机 Wi-Fi</strong>：iPhone 连上车机热点（或车机连 iPhone 热点，保持同局域网）。
+              </li>
+              <li>
+                <strong>打开投屏神器</strong>：在 App Store 下免费工具 <strong>Web Video Caster</strong>（专门把网页视频按 DLNA 推给电视/车机），在它内置浏览器打开 <code>ktv.808885.xyz</code> 点进本页，或直接把上面复制的 MP4 直链贴进去。
+              </li>
+              <li>
+                <strong>点右上角 TV 图标选车机</strong>：和 B 站投屏完全一样，车机硬件直接播这条烧好拆拍罗马音的 KTV 视频，而且<strong>上车不用开梯子</strong>！
+              </li>
+            </ol>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

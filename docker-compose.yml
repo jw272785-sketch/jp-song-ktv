@@ -1,0 +1,16 @@
+services:
+  jp-song-ktv:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: jp-song-ktv
+    restart: unless-stopped
+    ports:
+      - "3456:3456"
+    environment:
+      - PORT=3456
+      - DATA_DIR=/data
+      # 绑定自定义域名后改成实际 HTTPS 域名（例如 https://ktv-api.808885.xyz 或 https://ktv.808885.xyz）
+      - PUBLIC_BASE_URL=${PUBLIC_BASE_URL:-https://ktv-api.808885.xyz}
+    volumes:
+      - ./ktv-data:/data

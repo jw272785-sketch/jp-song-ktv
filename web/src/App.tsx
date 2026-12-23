@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
   Car,
+  Cast,
   Gauge,
   ListMusic,
   Moon,
@@ -20,6 +21,7 @@ import { KtvLyricsOverlay } from './components/KtvLyricsOverlay';
 import { AddSongModal } from './components/AddSongModal';
 import { VocabDexModal } from './components/VocabDexModal';
 import { SongDrawer } from './components/SongDrawer';
+import { CarCastModal } from './components/CarCastModal';
 import type { WordEntry } from './types';
 
 const DIM_MODES = [
@@ -66,6 +68,7 @@ export default function App() {
   const [showAddModal, setShowAddModal] = useState(false);
   const [showDexModal, setShowDexModal] = useState(false);
   const [showDrawer, setShowDrawer] = useState(false);
+  const [showCastModal, setShowCastModal] = useState(false);
   const [selectedWord, setSelectedWord] = useState<WordEntry | null>(null);
   const [recentToast, setRecentToast] = useState<{ word: WordEntry; count: number } | null>(null);
 
@@ -282,6 +285,16 @@ export default function App() {
 
           <button
             type="button"
+            className="hud-chip cast-chip"
+            onClick={() => setShowCastModal(true)}
+            title="生成车载 DLNA 投屏 KTV 视频"
+          >
+            <Cast size={16} />
+            <span>车载投屏</span>
+          </button>
+
+          <button
+            type="button"
             className="hud-chip"
             onClick={() => setShowDexModal(true)}
           >
@@ -445,6 +458,14 @@ export default function App() {
           progress={vocabProgress}
           onClose={() => setShowDexModal(false)}
           onSpeakWord={handleSpeakWord}
+        />
+      )}
+
+      {showCastModal && (
+        <CarCastModal
+          song={activeSong}
+          dimLevel={currentDim.value}
+          onClose={() => setShowCastModal(false)}
         />
       )}
 
