@@ -1,0 +1,10 @@
+{
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist",
+  "functions": {
+    "api/*.ts": {
+      "includeFiles": "node_modules/kuromoji/dict/**",
+      "maxDuration": 30
+    }
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "name": "夜行日语 KTV · 听歌唱学",
+  "short_name": "夜行日语KTV",
+  "description": "零基础车载日语 KTV：背景 MV + 拆拍罗马音 + 歌词词典图鉴",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#08090d",
+  "theme_color": "#08090d",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.vercel/
+.env
+.env.*
+*.local
+新建 文本文档.txt
+*.log
+*.tsbuildinfo
+.DS_Store
